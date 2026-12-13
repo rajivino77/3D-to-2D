@@ -1,0 +1,1550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>STL 3-Point Plane Slicer to 2D DXF</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0b0f17;
+            color: #e2e8f0;
+            overflow-x: hidden;
+        }
+        .font-mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        /* Custom CAD Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+        /* Range Input Styling */
+        input[type="range"] {
+            -webkit-appearance: none;
+            background: #1e293b;
+            height: 6px;
+            border-radius: 3px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #38bdf8;
+            cursor: pointer;
+            border: 2px solid #0f172a;
+            transition: background 0.15s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            background: #7dd3fc;
+        }
+        .cad-grid-bg {
+            background-image: 
+                linear-gradient(to right, rgba(51, 65, 85, 0.25) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(51, 65, 85, 0.25) 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col select-none">
+
+    <!-- Top CAD Header Bar -->
+    <header class="bg-slate-900 border-b border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 z-20">
+        <div class="flex items-center gap-3">
+            <div class="w-8 h-8 rounded-lg bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-400">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 10l-2 1m0 0l-2-1m2 1v2.5M20 7l-2 1m2-1l-2-1m2 1v2.5M14 4l-2-1-2 1M4 7l2-1M4 7l2 1M4 7v2.5M12 21l-2-1m2 1l2-1m-2 1v-2.5M6 18l-2-1v-2.5M18 18l2-1v-2.5"></path>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-sm sm:text-base font-bold tracking-tight text-slate-100 flex items-center gap-2">
+                    STL <span class="text-sky-400">3-Point Section</span> &rarr; 2D DXF
+                    <span class="hidden sm:inline-block text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">WebGL CAD</span>
+                </h1>
+                <p class="text-[11px] text-slate-400 hidden sm:block">Pick 3 surface vertices/points to slice mesh &amp; export chained 2D polylines</p>
+            </div>
+        </div>
+
+        <!-- File & Sample Controls -->
+        <div class="flex flex-wrap items-center gap-2">
+            <label class="cursor-pointer bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium px-3 py-2 rounded-lg border border-slate-700 transition flex items-center gap-1.5 shadow-sm">
+                <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
+                </svg>
+                <span>Load STL</span>
+                <input type="file" id="stlFileInput" accept=".stl" class="hidden">
+            </label>
+
+            <div class="flex items-center bg-slate-950 rounded-lg border border-slate-800 p-0.5">
+                <span class="text-[11px] text-slate-500 px-2 font-mono">Sample:</span>
+                <select id="sampleSelect" class="bg-slate-900 text-slate-200 text-xs rounded-md px-2 py-1.5 border border-slate-700 focus:outline-none focus:border-sky-500">
+                    <option value="bracket">Mechanical Bracket</option>
+                    <option value="torus">Hollow Torus Knot</option>
+                    <option value="prism">Twisted Hex Prism</option>
+                </select>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Workspace: Responsive Split View -->
+    <main class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+
+        <!-- Left / Center: 3D WebGL Viewport -->
+        <section class="relative flex-1 min-h-[380px] lg:min-h-0 bg-slate-950 flex flex-col border-b lg:border-b-0 lg:border-r border-slate-800">
+            <!-- 3D Canvas Container -->
+            <div id="viewport3D" class="relative w-full h-full flex-1 cursor-crosshair overflow-hidden"></div>
+
+            <!-- Floating Instruction Banner -->
+            <div id="statusOverlay" class="absolute top-3 left-3 right-3 sm:right-auto bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-lg px-3.5 py-2 shadow-xl pointer-events-none flex items-center gap-2.5">
+                <span id="statusDot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
+                <span id="statusText" class="text-xs font-medium text-slate-200">Click 3 points on the 3D mesh to define cutting plane (0/3 selected)</span>
+            </div>
+
+            <!-- Floating 3D View Controls -->
+            <div class="absolute bottom-3 left-3 flex flex-wrap items-center gap-1.5 bg-slate-900/90 backdrop-blur-md border border-slate-800 p-1.5 rounded-lg shadow-lg">
+                <button id="btnResetCam" title="Reset Camera View" class="px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 rounded transition">
+                    Reset View
+                </button>
+                <div class="w-px h-4 bg-slate-700"></div>
+                <button id="btnToggleWire" class="px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 rounded transition">
+                    Wireframe
+                </button>
+                <button id="btnTogglePlane" class="px-2.5 py-1.5 text-xs font-medium text-sky-400 bg-sky-500/10 hover:bg-sky-500/20 rounded transition">
+                    Plane Vis
+                </button>
+                <button id="btnSnapVertex" class="px-2.5 py-1.5 text-xs font-medium text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 rounded transition" title="Snap clicks to nearest mesh vertex">
+                    Vertex Snap: ON
+                </button>
+            </div>
+
+            <!-- Mesh Stats Badge -->
+            <div id="meshStatsBadge" class="hidden sm:flex absolute bottom-3 right-3 bg-slate-900/85 backdrop-blur border border-slate-800 rounded-lg px-3 py-1.5 text-[11px] font-mono text-slate-400 gap-3">
+                <span id="statTriangles">Tris: 0</span>
+                <span id="statBounds">Bounds: -</span>
+            </div>
+        </section>
+
+        <!-- Right Sidebar: Plane Points, Controls, 2D Preview & DXF Export -->
+        <aside class="w-full lg:w-[420px] xl:w-[460px] bg-slate-900 flex flex-col overflow-y-auto shrink-0">
+
+            <!-- Section 1: 3-Point Plane Definition -->
+            <div class="p-4 border-b border-slate-800">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+                        1. 3-Point Cutting Plane
+                    </h2>
+                    <div class="flex items-center gap-1.5">
+                        <button id="btnPresetMidPlane" class="text-[11px] font-medium px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 transition" title="Auto-set 3 points across mesh center">
+                            Auto Mid-Slice
+                        </button>
+                        <button id="btnClearPoints" class="text-[11px] font-medium px-2 py-1 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 transition">
+                            Clear Points
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 3 Point Coordinate Readouts -->
+                <div class="grid grid-cols-1 gap-1.5 mb-3 font-mono text-[11px]">
+                    <div class="flex items-center justify-between bg-slate-950/80 border border-slate-800 rounded-md px-2.5 py-1.5">
+                        <span class="font-bold text-rose-400 flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-rose-500"></span> P1 (Origin)
+                        </span>
+                        <span id="coordP1" class="text-slate-400">Click mesh to pick...</span>
+                    </div>
+                    <div class="flex items-center justify-between bg-slate-950/80 border border-slate-800 rounded-md px-2.5 py-1.5">
+                        <span class="font-bold text-emerald-400 flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span> P2 (+X Axis)
+                        </span>
+                        <span id="coordP2" class="text-slate-400">Waiting for P1...</span>
+                    </div>
+                    <div class="flex items-center justify-between bg-slate-950/80 border border-slate-800 rounded-md px-2.5 py-1.5">
+                        <span class="font-bold text-amber-400 flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-amber-500"></span> P3 (Plane Ref)
+                        </span>
+                        <span id="coordP3" class="text-slate-400">Waiting for P2...</span>
+                    </div>
+                </div>
+
+                <!-- Plane Normal Offset & Tolerance Sliders -->
+                <div class="space-y-3 bg-slate-950/50 p-3 rounded-lg border border-slate-800/80">
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <label for="offsetSlider" class="text-slate-300 font-medium">Plane Normal Offset</label>
+                            <span id="offsetVal" class="font-mono text-sky-400">0.00 mm</span>
+                        </div>
+                        <input type="range" id="offsetSlider" min="-50" max="50" step="0.1" value="0" class="w-full">
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3 pt-1">
+                        <div>
+                            <label for="toleranceInput" class="block text-[11px] text-slate-400 mb-1">Chain Tolerance</label>
+                            <input type="number" id="toleranceInput" value="0.05" step="0.01" min="0.0001" max="10"
+                                class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500">
+                        </div>
+                        <div>
+                            <label for="dxfFormatSelect" class="block text-[11px] text-slate-400 mb-1">DXF Entity Version</label>
+                            <select id="dxfFormatSelect" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500">
+                                <option value="R2000">R2000 (LWPOLYLINE)</option>
+                                <option value="R12">R12 (POLYLINE 2D)</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section 2: 2D Projected Cut Profile Preview -->
+            <div class="p-4 border-b border-slate-800 flex-1 flex flex-col min-h-[260px]">
+                <div class="flex items-center justify-between mb-2">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                        2. 2D Section Preview
+                    </h2>
+                    <div class="flex items-center gap-2 text-[11px] font-mono">
+                        <span id="statPolylines" class="px-2 py-0.5 rounded bg-slate-800 text-emerald-400 border border-slate-700">0 Polylines</span>
+                        <span id="statVertices" class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">0 Pts</span>
+                    </div>
+                </div>
+
+                <!-- 2D Canvas Container -->
+                <div id="canvas2DWrapper" class="relative flex-1 w-full min-h-[200px] bg-slate-950 cad-grid-bg rounded-lg border border-slate-800 overflow-hidden">
+                    <canvas id="preview2DCanvas" class="block w-full h-full"></canvas>
+                    <div id="empty2DMsg" class="absolute inset-0 flex flex-col items-center justify-center text-center p-4 pointer-events-none">
+                        <p class="text-xs text-slate-500 font-medium">No 2D section generated yet</p>
+                        <p class="text-[11px] text-slate-600 mt-0.5">Select 3 points on the 3D mesh to slice</p>
+                    </div>
+                    <div class="absolute bottom-2 left-2 text-[10px] font-mono text-slate-500 pointer-events-none">
+                        Origin (0,0) = P1 | +X = P1&rarr;P2
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section 3: DXF Export Actions -->
+            <div class="p-4 bg-slate-900/95 space-y-2.5">
+                <div class="grid grid-cols-2 gap-2.5">
+                    <button id="btnDownloadDxf" disabled
+                        class="flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-md transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                        </svg>
+                        Download .DXF
+                    </button>
+
+                    <button id="btnCopyDxf" disabled
+                        class="flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-md transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"></path>
+                        </svg>
+                        Copy DXF Text
+                    </button>
+                </div>
+
+                <!-- Collapsible Raw DXF Code Drawer -->
+                <details class="group bg-slate-950 border border-slate-800 rounded-lg">
+                    <summary class="cursor-pointer px-3 py-2 text-[11px] font-mono text-slate-400 hover:text-slate-200 flex items-center justify-between">
+                        <span>Inspect Raw ASCII DXF Output</span>
+                        <span class="text-slate-600 group-open:rotate-180 transition-transform">&#9662;</span>
+                    </summary>
+                    <div class="p-2 border-t border-slate-800">
+                        <textarea id="dxfRawTextarea" readonly rows="6" placeholder="DXF ASCII code will appear here..."
+                            class="w-full bg-slate-900 text-emerald-300 font-mono text-[10px] p-2 rounded border border-slate-800 focus:outline-none resize-y"></textarea>
+                    </div>
+                </details>
+            </div>
+        </aside>
+    </main>
+
+    <!-- Non-blocking Toast Notification Box -->
+    <div id="toastNotification" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none bg-slate-800 border border-slate-700 text-slate-100 px-4 py-2.5 rounded-lg shadow-2xl flex items-center gap-2.5 text-xs font-medium">
+        <span id="toastIcon" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <span id="toastMessage">Notification</span>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 3D STL TO 2D POLYLINE DXF SLICER APPLICATION
+         * - Parses Binary and ASCII STL files into non-indexed BufferGeometry
+         * - Supports 3-point raycast plane definition with vertex snapping
+         * - Computes exact triangle-plane intersections in 3D
+         * - Projects 3D intersection segments onto a local orthonormal 2D basis (u, v)
+         * - Chains unordered 2D line segments into continuous open/closed polylines
+         * - Exports clean R12 (POLYLINE) and R2000 (LWPOLYLINE) ASCII DXF files
+         * ============================================================================
+         */
+
+        // Global Application State
+        const AppState = {
+            scene: null,
+            camera: null,
+            renderer: null,
+            controls: null,
+            raycaster: new THREE.Raycaster(),
+            mouse: new THREE.Vector2(),
+            pointerDownPos: { x: 0, y: 0 },
+
+            // Mesh & Visual Helpers
+            targetMesh: null,
+            wireframeOverlay: null,
+            pickedPoints: [],        // Array of up to 3 THREE.Vector3
+            pointMarkers: [],        // 3D sphere meshes for P1, P2, P3
+            planeHelperGroup: null,  // Visual representation of cutting plane & axes
+            sliceLines3D: null,      // 3D LineSegments showing cut directly on model
+
+            // Settings
+            vertexSnap: true,
+            showWireframe: false,
+            showPlaneVis: true,
+            planeOffset: 0,
+            chainTolerance: 0.05,
+            dxfVersion: 'R2000',
+            modelName: 'sample_bracket',
+
+            // Computed Section Data
+            planeBasis: null,        // { origin, normal, uAxis, vAxis }
+            polylines2D: [],         // Array of Array of { x, y }
+            generatedDXF: ''
+        };
+
+        // DOM Elements Cache
+        const DOM = {
+            viewport3D: document.getElementById('viewport3D'),
+            stlFileInput: document.getElementById('stlFileInput'),
+            sampleSelect: document.getElementById('sampleSelect'),
+            statusDot: document.getElementById('statusDot'),
+            statusText: document.getElementById('statusText'),
+            btnResetCam: document.getElementById('btnResetCam'),
+            btnToggleWire: document.getElementById('btnToggleWire'),
+            btnTogglePlane: document.getElementById('btnTogglePlane'),
+            btnSnapVertex: document.getElementById('btnSnapVertex'),
+            btnPresetMidPlane: document.getElementById('btnPresetMidPlane'),
+            btnClearPoints: document.getElementById('btnClearPoints'),
+            coordP1: document.getElementById('coordP1'),
+            coordP2: document.getElementById('coordP2'),
+            coordP3: document.getElementById('coordP3'),
+            offsetSlider: document.getElementById('offsetSlider'),
+            offsetVal: document.getElementById('offsetVal'),
+            toleranceInput: document.getElementById('toleranceInput'),
+            dxfFormatSelect: document.getElementById('dxfFormatSelect'),
+            canvas2DWrapper: document.getElementById('canvas2DWrapper'),
+            preview2DCanvas: document.getElementById('preview2DCanvas'),
+            empty2DMsg: document.getElementById('empty2DMsg'),
+            statTriangles: document.getElementById('statTriangles'),
+            statBounds: document.getElementById('statBounds'),
+            statPolylines: document.getElementById('statPolylines'),
+            statVertices: document.getElementById('statVertices'),
+            btnDownloadDxf: document.getElementById('btnDownloadDxf'),
+            btnCopyDxf: document.getElementById('btnCopyDxf'),
+            dxfRawTextarea: document.getElementById('dxfRawTextarea'),
+            toastNotification: document.getElementById('toastNotification'),
+            toastIcon: document.getElementById('toastIcon'),
+            toastMessage: document.getElementById('toastMessage')
+        };
+
+        // ============================================================================
+        // INITIALIZATION & 3D SCENE SETUP
+        // ============================================================================
+
+        window.onload = function () {
+            initThreeScene();
+            bindUIEvents();
+            loadSampleModel('bracket');
+            animate();
+        };
+
+        function initThreeScene() {
+            const width = DOM.viewport3D.clientWidth || 600;
+            const height = DOM.viewport3D.clientHeight || 400;
+
+            AppState.scene = new THREE.Scene();
+            AppState.scene.background = new THREE.Color(0x090d16);
+
+            AppState.camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 10000);
+            AppState.camera.position.set(110, 90, 130);
+
+            AppState.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            AppState.renderer.setSize(width, height);
+            AppState.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            DOM.viewport3D.appendChild(AppState.renderer.domElement);
+
+            // Orbit Controls
+            AppState.controls = new THREE.OrbitControls(AppState.camera, AppState.renderer.domElement);
+            AppState.controls.enableDamping = true;
+            AppState.controls.dampingFactor = 0.07;
+
+            // Studio CAD Lighting
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.55);
+            AppState.scene.add(ambientLight);
+
+            const dirLight1 = new THREE.DirectionalLight(0xffffff, 0.75);
+            dirLight1.position.set(100, 150, 100);
+            AppState.scene.add(dirLight1);
+
+            const dirLight2 = new THREE.DirectionalLight(0x38bdf8, 0.35);
+            dirLight2.position.set(-120, -80, -100);
+            AppState.scene.add(dirLight2);
+
+            // Reference Grid & Axes
+            const gridHelper = new THREE.GridHelper(200, 20, 0x1e293b, 0x111827);
+            AppState.scene.add(gridHelper);
+
+            const axesHelper = new THREE.AxesHelper(25);
+            AppState.scene.add(axesHelper);
+
+            // Group for Plane Visualization
+            AppState.planeHelperGroup = new THREE.Group();
+            AppState.scene.add(AppState.planeHelperGroup);
+
+            // Window & ResizeObserver handling
+            window.addEventListener('resize', handleResize);
+            if (window.ResizeObserver) {
+                const ro = new ResizeObserver(() => handleResize());
+                ro.observe(DOM.viewport3D);
+                ro.observe(DOM.canvas2DWrapper);
+            }
+        }
+
+        function handleResize() {
+            if (DOM.viewport3D && AppState.renderer && AppState.camera) {
+                const w = DOM.viewport3D.clientWidth;
+                const h = DOM.viewport3D.clientHeight;
+                if (w > 0 && h > 0) {
+                    AppState.camera.aspect = w / h;
+                    AppState.camera.updateProjectionMatrix();
+                    AppState.renderer.setSize(w, h);
+                }
+            }
+            render2DPreview();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            if (AppState.controls) AppState.controls.update();
+            if (AppState.renderer && AppState.scene && AppState.camera) {
+                AppState.renderer.render(AppState.scene, AppState.camera);
+            }
+        }
+
+        // ============================================================================
+        // STL PARSER (BINARY & ASCII) + BUILT-IN SAMPLE GEOMETRIES
+        // ============================================================================
+
+        /**
+         * Parses an ArrayBuffer containing either a Binary or ASCII STL file
+         * Returns a non-indexed THREE.BufferGeometry
+         */
+        function parseSTLBuffer(buffer) {
+            const dataView = new DataView(buffer);
+            // Check if binary: 80-byte header + 4-byte uint32 triangle count + 50 bytes per triangle
+            let isBinary = false;
+            if (buffer.byteLength >= 84) {
+                const faceCount = dataView.getUint32(80, true);
+                const expectedSize = 84 + faceCount * 50;
+                if (expectedSize === buffer.byteLength) {
+                    isBinary = true;
+                }
+            }
+
+            if (isBinary) {
+                return parseBinarySTL(dataView);
+            } else {
+                const text = new TextDecoder().decode(buffer);
+                if (text.trim().toLowerCase().startsWith('solid') && text.includes('facet')) {
+                    return parseASCIISTL(text);
+                }
+                // Fallback to binary if header was non-standard
+                return parseBinarySTL(dataView);
+            }
+        }
+
+        function parseBinarySTL(dataView) {
+            const faces = dataView.getUint32(80, true);
+            const vertices = new Float32Array(faces * 9);
+            const normals = new Float32Array(faces * 9);
+
+            let offset = 84;
+            for (let i = 0; i < faces; i++) {
+                const nx = dataView.getFloat32(offset, true);
+                const ny = dataView.getFloat32(offset + 4, true);
+                const nz = dataView.getFloat32(offset + 8, true);
+                offset += 12;
+
+                for (let v = 0; v < 3; v++) {
+                    const idx = i * 9 + v * 3;
+                    vertices[idx] = dataView.getFloat32(offset, true);
+                    vertices[idx + 1] = dataView.getFloat32(offset + 4, true);
+                    vertices[idx + 2] = dataView.getFloat32(offset + 8, true);
+
+                    normals[idx] = nx;
+                    normals[idx + 1] = ny;
+                    normals[idx + 2] = nz;
+                    offset += 12;
+                }
+                offset += 2; // Attribute byte count
+            }
+
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+            geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+            geometry.computeVertexNormals();
+            return geometry;
+        }
+
+        function parseASCIISTL(text) {
+            const vertices = [];
+            const vertexRegex = /vertex\s+([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)\s+([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)\s+([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)/g;
+            let match;
+            while ((match = vertexRegex.exec(text)) !== null) {
+                vertices.push(parseFloat(match[1]), parseFloat(match[2]), parseFloat(match[3]));
+            }
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+            geometry.computeVertexNormals();
+            return geometry;
+        }
+
+        /**
+         * Generates built-in procedural 3D meshes so the app works immediately
+         */
+        function loadSampleModel(type) {
+            let geom;
+            AppState.modelName = `sample_${type}`;
+
+            if (type === 'torus') {
+                const indexed = new THREE.TorusKnotGeometry(28, 8.5, 140, 24, 2, 3);
+                geom = indexed.toNonIndexed();
+            } else if (type === 'prism') {
+                // Twisted Hollow Hexagonal Tube
+                const shape = new THREE.Shape();
+                const outerR = 32;
+                for (let i = 0; i < 6; i++) {
+                    const a = (i / 6) * Math.PI * 2;
+                    const x = Math.cos(a) * outerR;
+                    const y = Math.sin(a) * outerR;
+                    if (i === 0) shape.moveTo(x, y);
+                    else shape.lineTo(x, y);
+                }
+                shape.closePath();
+
+                const hole = new THREE.Path();
+                hole.absarc(0, 0, 16, 0, Math.PI * 2, true);
+                shape.holes.push(hole);
+
+                const extrude = new THREE.ExtrudeGeometry(shape, {
+                    depth: 70,
+                    steps: 28,
+                    bevelEnabled: true,
+                    bevelThickness: 2,
+                    bevelSize: 2,
+                    bevelSegments: 2
+                });
+                extrude.center();
+                // Apply twist deformation along Z
+                const pos = extrude.attributes.position;
+                for (let i = 0; i < pos.count; i++) {
+                    const x = pos.getX(i);
+                    const y = pos.getY(i);
+                    const z = pos.getZ(i);
+                    const angle = z * 0.025;
+                    const cosA = Math.cos(angle);
+                    const sinA = Math.sin(angle);
+                    pos.setX(i, x * cosA - y * sinA);
+                    pos.setY(i, x * sinA + y * cosA);
+                }
+                geom = extrude.toNonIndexed();
+            } else {
+                // Mechanical Mounting Bracket with 3 Bore Holes
+                const shape = new THREE.Shape();
+                shape.moveTo(-45, -25);
+                shape.lineTo(45, -25);
+                shape.lineTo(45, 5);
+                shape.lineTo(18, 32);
+                shape.lineTo(-18, 32);
+                shape.lineTo(-45, 5);
+                shape.closePath();
+
+                const holeCenter = new THREE.Path();
+                holeCenter.absarc(0, 6, 12, 0, Math.PI * 2, true);
+                shape.holes.push(holeCenter);
+
+                const holeLeft = new THREE.Path();
+                holeLeft.absarc(-28, -10, 5.5, 0, Math.PI * 2, true);
+                shape.holes.push(holeLeft);
+
+                const holeRight = new THREE.Path();
+                holeRight.absarc(28, -10, 5.5, 0, Math.PI * 2, true);
+                shape.holes.push(holeRight);
+
+                const extrude = new THREE.ExtrudeGeometry(shape, {
+                    depth: 24,
+                    steps: 1,
+                    bevelEnabled: true,
+                    bevelThickness: 2.5,
+                    bevelSize: 2.5,
+                    bevelSegments: 3
+                });
+                extrude.center();
+                extrude.rotateX(-Math.PI / 5);
+                extrude.rotateY(Math.PI / 7);
+                geom = extrude.toNonIndexed();
+            }
+
+            geom.computeVertexNormals();
+            setActiveMesh(geom);
+        }
+
+        /**
+         * Replaces the active 3D mesh in the scene and resets camera & points
+         */
+        function setActiveMesh(geometry) {
+            clearPickedPoints();
+
+            if (AppState.targetMesh) {
+                AppState.scene.remove(AppState.targetMesh);
+                AppState.targetMesh.geometry.dispose();
+                AppState.targetMesh.material.dispose();
+            }
+            if (AppState.wireframeOverlay) {
+                AppState.scene.remove(AppState.wireframeOverlay);
+                AppState.wireframeOverlay.geometry.dispose();
+                AppState.wireframeOverlay.material.dispose();
+            }
+
+            // Ensure non-indexed for clean triangle iteration
+            const nonIndexedGeom = geometry.index ? geometry.toNonIndexed() : geometry;
+            nonIndexedGeom.computeBoundingBox();
+            nonIndexedGeom.computeBoundingSphere();
+
+            const material = new THREE.MeshStandardMaterial({
+                color: 0x3b82f6,
+                roughness: 0.38,
+                metalness: 0.25,
+                side: THREE.DoubleSide,
+                polygonOffset: true,
+                polygonOffsetFactor: 1,
+                polygonOffsetUnits: 1
+            });
+
+            AppState.targetMesh = new THREE.Mesh(nonIndexedGeom, material);
+            AppState.scene.add(AppState.targetMesh);
+
+            // Subtle Wireframe Overlay
+            const wireGeom = new THREE.WireframeGeometry(nonIndexedGeom);
+            const wireMat = new THREE.LineBasicMaterial({
+                color: 0x93c5fd,
+                transparent: true,
+                opacity: 0.16
+            });
+            AppState.wireframeOverlay = new THREE.LineSegments(wireGeom, wireMat);
+            AppState.wireframeOverlay.visible = AppState.showWireframe;
+            AppState.scene.add(AppState.wireframeOverlay);
+
+            // Update Stats & Slider Range
+            const triCount = nonIndexedGeom.attributes.position.count / 3;
+            const box = nonIndexedGeom.boundingBox;
+            const size = new THREE.Vector3();
+            box.getSize(size);
+
+            DOM.statTriangles.textContent = `Tris: ${triCount.toLocaleString()}`;
+            DOM.statBounds.textContent = `${size.x.toFixed(1)} × ${size.y.toFixed(1)} × ${size.z.toFixed(1)}`;
+
+            const maxDim = Math.max(size.x, size.y, size.z, 1);
+            DOM.offsetSlider.min = (-maxDim * 0.6).toFixed(1);
+            DOM.offsetSlider.max = (maxDim * 0.6).toFixed(1);
+            DOM.offsetSlider.step = (maxDim / 400).toFixed(3);
+            DOM.offsetSlider.value = 0;
+            AppState.planeOffset = 0;
+            DOM.offsetVal.textContent = `0.00`;
+
+            fitCameraToMesh();
+        }
+
+        function fitCameraToMesh() {
+            if (!AppState.targetMesh) return;
+            const box = AppState.targetMesh.geometry.boundingBox;
+            const center = new THREE.Vector3();
+            const size = new THREE.Vector3();
+            box.getCenter(center);
+            box.getSize(size);
+
+            const maxDim = Math.max(size.x, size.y, size.z, 10);
+            const dist = maxDim * 1.85;
+
+            AppState.controls.target.copy(center);
+            AppState.camera.position.set(center.x + dist * 0.75, center.y + dist * 0.65, center.z + dist * 0.85);
+            AppState.camera.near = maxDim * 0.001;
+            AppState.camera.far = maxDim * 50;
+            AppState.camera.updateProjectionMatrix();
+            AppState.controls.update();
+        }
+
+        // ============================================================================
+        // 3-POINT RAYCAST SELECTION & MARKERS
+        // ============================================================================
+
+        function handleCanvasPointerDown(e) {
+            AppState.pointerDownPos = { x: e.clientX, y: e.clientY };
+        }
+
+        function handleCanvasPointerUp(e) {
+            // Only treat as a click if pointer didn't drag/orbit
+            const dx = e.clientX - AppState.pointerDownPos.x;
+            const dy = e.clientY - AppState.pointerDownPos.y;
+            if (Math.hypot(dx, dy) > 5) return;
+            if (!AppState.targetMesh) return;
+
+            const rect = AppState.renderer.domElement.getBoundingClientRect();
+            AppState.mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            AppState.mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+            AppState.raycaster.setFromCamera(AppState.mouse, AppState.camera);
+            const intersects = AppState.raycaster.intersectObject(AppState.targetMesh, false);
+
+            if (intersects.length > 0) {
+                const hit = intersects[0];
+                let chosenPoint = hit.point.clone();
+
+                // Optional Vertex Snapping to the closest vertex of the hit triangle
+                if (AppState.vertexSnap && hit.face) {
+                    const posAttr = AppState.targetMesh.geometry.attributes.position;
+                    const vA = new THREE.Vector3().fromBufferAttribute(posAttr, hit.face.a);
+                    const vB = new THREE.Vector3().fromBufferAttribute(posAttr, hit.face.b);
+                    const vC = new THREE.Vector3().fromBufferAttribute(posAttr, hit.face.c);
+
+                    const dA = chosenPoint.distanceToSquared(vA);
+                    const dB = chosenPoint.distanceToSquared(vB);
+                    const dC = chosenPoint.distanceToSquared(vC);
+
+                    if (dA <= dB && dA <= dC) chosenPoint = vA;
+                    else if (dB <= dA && dB <= dC) chosenPoint = vB;
+                    else chosenPoint = vC;
+                }
+
+                addPickedPoint(chosenPoint);
+            }
+        }
+
+        function addPickedPoint(pt) {
+            // If 3 points already exist, start fresh with this new P1
+            if (AppState.pickedPoints.length >= 3) {
+                clearPickedPoints();
+            }
+
+            // Prevent duplicate/collinear overlapping points
+            for (const existing of AppState.pickedPoints) {
+                if (existing.distanceTo(pt) < 1e-5) {
+                    showToast('Point too close to an existing point.', 'amber');
+                    return;
+                }
+            }
+
+            AppState.pickedPoints.push(pt);
+            createPointMarker(pt, AppState.pickedPoints.length - 1);
+            updatePointUI();
+
+            if (AppState.pickedPoints.length === 3) {
+                executePlaneSlice();
+            }
+        }
+
+        function createPointMarker(position, index) {
+            const colors = [0xf43f5e, 0x10b981, 0xf59e0b]; // Rose P1, Emerald P2, Amber P3
+            const radius = AppState.targetMesh
+                ? Math.max(AppState.targetMesh.geometry.boundingSphere.radius * 0.018, 0.35)
+                : 1.0;
+
+            const geom = new THREE.SphereGeometry(radius, 20, 20);
+            const mat = new THREE.MeshBasicMaterial({ color: colors[index], depthTest: false });
+            const sphere = new THREE.Mesh(geom, mat);
+            sphere.position.copy(position);
+            sphere.renderOrder = 999;
+
+            AppState.scene.add(sphere);
+            AppState.pointMarkers.push(sphere);
+        }
+
+        function clearPickedPoints() {
+            AppState.pickedPoints = [];
+            AppState.planeBasis = null;
+            AppState.polylines2D = [];
+            AppState.generatedDXF = '';
+
+            for (const m of AppState.pointMarkers) {
+                AppState.scene.remove(m);
+                m.geometry.dispose();
+                m.material.dispose();
+            }
+            AppState.pointMarkers = [];
+
+            // Clear plane helper & 3D slice lines
+            while (AppState.planeHelperGroup.children.length > 0) {
+                const child = AppState.planeHelperGroup.children[0];
+                AppState.planeHelperGroup.remove(child);
+                if (child.geometry) child.geometry.dispose();
+                if (child.material) child.material.dispose();
+            }
+            if (AppState.sliceLines3D) {
+                AppState.scene.remove(AppState.sliceLines3D);
+                AppState.sliceLines3D.geometry.dispose();
+                AppState.sliceLines3D.material.dispose();
+                AppState.sliceLines3D = null;
+            }
+
+            updatePointUI();
+            render2DPreview();
+        }
+
+        function updatePointUI() {
+            const pts = AppState.pickedPoints;
+            const fmt = (v) => `(${v.x.toFixed(2)}, ${v.y.toFixed(2)}, ${v.z.toFixed(2)})`;
+
+            DOM.coordP1.textContent = pts[0] ? fmt(pts[0]) : 'Click mesh to pick...';
+            DOM.coordP1.className = pts[0] ? 'text-slate-100' : 'text-slate-500';
+
+            DOM.coordP2.textContent = pts[1] ? fmt(pts[1]) : (pts[0] ? 'Click mesh for P2...' : 'Waiting for P1...');
+            DOM.coordP2.className = pts[1] ? 'text-slate-100' : 'text-slate-500';
+
+            DOM.coordP3.textContent = pts[2] ? fmt(pts[2]) : (pts[1] ? 'Click mesh for P3...' : 'Waiting for P2...');
+            DOM.coordP3.className = pts[2] ? 'text-slate-100' : 'text-slate-500';
+
+            if (pts.length < 3) {
+                DOM.statusDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0';
+                DOM.statusText.textContent = `Click ${3 - pts.length} more point${3 - pts.length > 1 ? 's' : ''} on the 3D mesh (${pts.length}/3 selected)`;
+                DOM.btnDownloadDxf.disabled = true;
+                DOM.btnCopyDxf.disabled = true;
+                DOM.dxfRawTextarea.value = '';
+            } else {
+                DOM.statusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0';
+                DOM.statusText.textContent = `Cutting plane active (3/3 points). Adjust offset or export DXF.`;
+            }
+        }
+
+        /**
+         * Auto-generates 3 points cutting right through the center of the mesh
+         */
+        function autoSetMidPlane() {
+            if (!AppState.targetMesh) return;
+            clearPickedPoints();
+
+            const box = AppState.targetMesh.geometry.boundingBox;
+            const center = new THREE.Vector3();
+            const size = new THREE.Vector3();
+            box.getCenter(center);
+            box.getSize(size);
+
+            const p1 = new THREE.Vector3(center.x - size.x * 0.3, center.y, center.z - size.z * 0.3);
+            const p2 = new THREE.Vector3(center.x + size.x * 0.3, center.y, center.z - size.z * 0.3);
+            const p3 = new THREE.Vector3(center.x, center.y, center.z + size.z * 0.35);
+
+            addPickedPoint(p1);
+            addPickedPoint(p2);
+            addPickedPoint(p3);
+        }
+
+        // ============================================================================
+        // 3D MESH SLICING & 2D PROJECTION ENGINE
+        // ============================================================================
+
+        function executePlaneSlice() {
+            if (AppState.pickedPoints.length < 3 || !AppState.targetMesh) return;
+
+            const [p1, p2, p3] = AppState.pickedPoints;
+
+            // 1. Construct Orthonormal Coordinate System on the Cutting Plane
+            // uAxis = normalized(P2 - P1) -> local +X
+            // normal = normalized((P2 - P1) x (P3 - P1)) -> plane normal +Z
+            // vAxis = normal x uAxis -> local +Y
+            const v12 = new THREE.Vector3().subVectors(p2, p1);
+            const v13 = new THREE.Vector3().subVectors(p3, p1);
+
+            const normal = new THREE.Vector3().crossVectors(v12, v13);
+            if (normal.lengthSq() < 1e-10) {
+                showToast('Selected 3 points are collinear! Pick non-collinear points.', 'rose');
+                return;
+            }
+            normal.normalize();
+
+            const uAxis = v12.clone().normalize();
+            const vAxis = new THREE.Vector3().crossVectors(normal, uAxis).normalize();
+
+            // Apply user normal offset to origin
+            const origin = p1.clone().addScaledVector(normal, AppState.planeOffset);
+
+            AppState.planeBasis = { origin, normal, uAxis, vAxis };
+
+            // Update 3D Visual Plane Quad & Local Axes
+            updatePlaneVisuals();
+
+            // 2. Intersect All Mesh Triangles with Plane (dot(X - origin, normal) = 0)
+            const posAttr = AppState.targetMesh.geometry.attributes.position;
+            const triCount = posAttr.count / 3;
+            const EPS = 1e-6;
+
+            const segments3D = []; // Flat array of [x1, y1, z1, x2, y2, z2]
+            const segments2D = []; // Array of { a: {x, y}, b: {x, y} }
+
+            const a = new THREE.Vector3();
+            const b = new THREE.Vector3();
+            const c = new THREE.Vector3();
+
+            for (let i = 0; i < triCount; i++) {
+                const i3 = i * 3;
+                a.fromBufferAttribute(posAttr, i3);
+                b.fromBufferAttribute(posAttr, i3 + 1);
+                c.fromBufferAttribute(posAttr, i3 + 2);
+
+                const dA = (a.x - origin.x) * normal.x + (a.y - origin.y) * normal.y + (a.z - origin.z) * normal.z;
+                const dB = (b.x - origin.x) * normal.x + (b.y - origin.y) * normal.y + (b.z - origin.z) * normal.z;
+                const dC = (c.x - origin.x) * normal.x + (c.y - origin.y) * normal.y + (c.z - origin.z) * normal.z;
+
+                // Quick reject if all vertices strictly on one side
+                if ((dA > EPS && dB > EPS && dC > EPS) || (dA < -EPS && dB < -EPS && dC < -EPS)) {
+                    continue;
+                }
+
+                // Skip coplanar triangles to prevent duplicate overlapping edges
+                if (Math.abs(dA) <= EPS && Math.abs(dB) <= EPS && Math.abs(dC) <= EPS) {
+                    continue;
+                }
+
+                const pts = [];
+                intersectEdge(a, b, dA, dB, EPS, pts);
+                intersectEdge(b, c, dB, dC, EPS, pts);
+                intersectEdge(c, a, dC, dA, EPS, pts);
+
+                // Deduplicate identical vertex hits
+                const uniquePts = [];
+                for (const pt of pts) {
+                    if (!uniquePts.some(u => u.distanceToSquared(pt) < 1e-10)) {
+                        uniquePts.push(pt);
+                    }
+                }
+
+                if (uniquePts.length === 2) {
+                    const pStart = uniquePts[0];
+                    const pEnd = uniquePts[1];
+
+                    segments3D.push(pStart.x, pStart.y, pStart.z, pEnd.x, pEnd.y, pEnd.z);
+
+                    // Project onto 2D plane coordinates (u, v)
+                    const relA = new THREE.Vector3().subVectors(pStart, origin);
+                    const relB = new THREE.Vector3().subVectors(pEnd, origin);
+
+                    segments2D.push({
+                        a: { x: relA.dot(uAxis), y: relA.dot(vAxis) },
+                        b: { x: relB.dot(uAxis), y: relB.dot(vAxis) }
+                    });
+                }
+            }
+
+            // 3. Render 3D Highlighted Cut Contour directly on the STL
+            if (AppState.sliceLines3D) {
+                AppState.scene.remove(AppState.sliceLines3D);
+                AppState.sliceLines3D.geometry.dispose();
+                AppState.sliceLines3D.material.dispose();
+            }
+            if (segments3D.length > 0) {
+                const sliceGeom = new THREE.BufferGeometry();
+                sliceGeom.setAttribute('position', new THREE.Float32BufferAttribute(segments3D, 3));
+                const sliceMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, depthTest: false });
+                AppState.sliceLines3D = new THREE.LineSegments(sliceGeom, sliceMat);
+                AppState.sliceLines3D.renderOrder = 998;
+                AppState.scene.add(AppState.sliceLines3D);
+            }
+
+            // 4. Chain Segments into Ordered 2D Polylines
+            AppState.polylines2D = chainSegmentsToPolylines(segments2D, AppState.chainTolerance);
+
+            // 5. Generate DXF & Update 2D Canvas Preview
+            AppState.generatedDXF = buildDXFString(AppState.polylines2D, AppState.dxfVersion);
+            DOM.dxfRawTextarea.value = AppState.generatedDXF;
+
+            const hasCurves = AppState.polylines2D.length > 0;
+            DOM.btnDownloadDxf.disabled = !hasCurves;
+            DOM.btnCopyDxf.disabled = !hasCurves;
+
+            render2DPreview();
+        }
+
+        /**
+         * Helper: Intersects edge (v1 -> v2) with plane given signed distances d1, d2
+         */
+        function intersectEdge(v1, v2, d1, d2, eps, outList) {
+            if (Math.abs(d1) <= eps) {
+                outList.push(v1.clone());
+                return;
+            }
+            if ((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) {
+                const t = d1 / (d1 - d2);
+                const hit = new THREE.Vector3().lerpVectors(v1, v2, t);
+                outList.push(hit);
+            }
+        }
+
+        /**
+         * Renders translucent cutting plane + local X/Y axes in 3D scene
+         */
+        function updatePlaneVisuals() {
+            while (AppState.planeHelperGroup.children.length > 0) {
+                const child = AppState.planeHelperGroup.children[0];
+                AppState.planeHelperGroup.remove(child);
+                if (child.geometry) child.geometry.dispose();
+                if (child.material) child.material.dispose();
+            }
+
+            if (!AppState.planeBasis || !AppState.targetMesh) return;
+            AppState.planeHelperGroup.visible = AppState.showPlaneVis;
+
+            const { origin, normal, uAxis, vAxis } = AppState.planeBasis;
+            const planeSize = AppState.targetMesh.geometry.boundingSphere.radius * 2.4;
+
+            // Translucent Plane Quad
+            const planeGeom = new THREE.PlaneGeometry(planeSize, planeSize);
+            const planeMat = new THREE.MeshBasicMaterial({
+                color: 0x0ea5e9,
+                transparent: true,
+                opacity: 0.14,
+                side: THREE.DoubleSide,
+                depthWrite: false
+            });
+            const planeMesh = new THREE.Mesh(planeGeom, planeMat);
+
+            // Orient quad to match (uAxis, vAxis, normal)
+            const rotMatrix = new THREE.Matrix4().makeBasis(uAxis, vAxis, normal);
+            planeMesh.quaternion.setFromRotationMatrix(rotMatrix);
+            planeMesh.position.copy(origin);
+            AppState.planeHelperGroup.add(planeMesh);
+
+            // Plane Border Frame
+            const edgesGeom = new THREE.EdgesGeometry(planeGeom);
+            const edgesMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 });
+            const borderLines = new THREE.LineSegments(edgesGeom, edgesMat);
+            borderLines.quaternion.copy(planeMesh.quaternion);
+            borderLines.position.copy(origin);
+            AppState.planeHelperGroup.add(borderLines);
+
+            // Local 2D Coordinate Axes Arrows (U = Red/X, V = Green/Y)
+            const axisLen = planeSize * 0.28;
+            const arrowU = new THREE.ArrowHelper(uAxis, origin, axisLen, 0xf43f5e, axisLen * 0.18, axisLen * 0.1);
+            const arrowV = new THREE.ArrowHelper(vAxis, origin, axisLen, 0x10b981, axisLen * 0.18, axisLen * 0.1);
+            AppState.planeHelperGroup.add(arrowU, arrowV);
+        }
+
+        // ============================================================================
+        // POLYLINE SEGMENT CHAINING ALGORITHM
+        // ============================================================================
+
+        /**
+         * Connects unordered 2D line segments into continuous chains within tolerance.
+         * Supports both closed loops and open contours.
+         */
+        function chainSegmentsToPolylines(segments, tolerance) {
+            if (!segments || segments.length === 0) return [];
+
+            const tolSq = tolerance * tolerance;
+            const used = new Uint8Array(segments.length);
+            const polylines = [];
+
+            const distSq = (p1, p2) => {
+                const dx = p1.x - p2.x;
+                const dy = p1.y - p2.y;
+                return dx * dx + dy * dy;
+            };
+
+            // Filter degenerate zero-length segments
+            const validSegs = segments.filter(s => distSq(s.a, s.b) > 1e-12);
+
+            for (let i = 0; i < validSegs.length; i++) {
+                if (used[i]) continue;
+                used[i] = 1;
+
+                const chain = [
+                    { x: validSegs[i].a.x, y: validSegs[i].a.y },
+                    { x: validSegs[i].b.x, y: validSegs[i].b.y }
+                ];
+
+                // Extend forward from chain tail
+                let extended = true;
+                while (extended) {
+                    extended = false;
+                    const tail = chain[chain.length - 1];
+                    let bestIdx = -1;
+                    let bestDist = tolSq;
+                    let reverse = false;
+
+                    for (let j = 0; j < validSegs.length; j++) {
+                        if (used[j]) continue;
+                        const dA = distSq(tail, validSegs[j].a);
+                        const dB = distSq(tail, validSegs[j].b);
+
+                        if (dA <= bestDist) {
+                            bestDist = dA;
+                            bestIdx = j;
+                            reverse = false;
+                        }
+                        if (dB <= bestDist) {
+                            bestDist = dB;
+                            bestIdx = j;
+                            reverse = true;
+                        }
+                    }
+
+                    if (bestIdx !== -1) {
+                        used[bestIdx] = 1;
+                        const nextPt = reverse ? validSegs[bestIdx].a : validSegs[bestIdx].b;
+                        chain.push({ x: nextPt.x, y: nextPt.y });
+                        extended = true;
+                    }
+                }
+
+                // Extend backward from chain head
+                extended = true;
+                while (extended) {
+                    extended = false;
+                    const head = chain[0];
+                    let bestIdx = -1;
+                    let bestDist = tolSq;
+                    let prependA = false;
+
+                    for (let j = 0; j < validSegs.length; j++) {
+                        if (used[j]) continue;
+                        const dB = distSq(head, validSegs[j].b);
+                        const dA = distSq(head, validSegs[j].a);
+
+                        if (dB <= bestDist) {
+                            bestDist = dB;
+                            bestIdx = j;
+                            prependA = true;
+                        }
+                        if (dA <= bestDist) {
+                            bestDist = dA;
+                            bestIdx = j;
+                            prependA = false;
+                        }
+                    }
+
+                    if (bestIdx !== -1) {
+                        used[bestIdx] = 1;
+                        const prevPt = prependA ? validSegs[bestIdx].a : validSegs[bestIdx].b;
+                        chain.unshift({ x: prevPt.x, y: prevPt.y });
+                        extended = true;
+                    }
+                }
+
+                // Check if chain forms a closed loop
+                let isClosed = false;
+                if (chain.length > 2 && distSq(chain[0], chain[chain.length - 1]) <= tolSq) {
+                    isClosed = true;
+                    chain.pop(); // Remove duplicate closing vertex; DXF closed flag handles closure
+                }
+
+                polylines.push({ points: chain, closed: isClosed });
+            }
+
+            return polylines;
+        }
+
+        // ============================================================================
+        // 2D CANVAS SECTION PREVIEW RENDERER
+        // ============================================================================
+
+        function render2DPreview() {
+            const canvas = DOM.preview2DCanvas;
+            const wrapper = DOM.canvas2DWrapper;
+            if (!canvas || !wrapper) return;
+
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const width = wrapper.clientWidth;
+            const height = wrapper.clientHeight;
+            if (width <= 0 || height <= 0) return;
+
+            canvas.width = width * dpr;
+            canvas.height = height * dpr;
+
+            const ctx = canvas.getContext('2d');
+            ctx.scale(dpr, dpr);
+            ctx.clearRect(0, 0, width, height);
+
+            const polylines = AppState.polylines2D;
+            let totalPts = 0;
+            polylines.forEach(p => totalPts += p.points.length);
+
+            DOM.statPolylines.textContent = `${polylines.length} Polyline${polylines.length === 1 ? '' : 's'}`;
+            DOM.statVertices.textContent = `${totalPts} Pts`;
+
+            if (polylines.length === 0) {
+                DOM.empty2DMsg.style.display = 'flex';
+                return;
+            }
+            DOM.empty2DMsg.style.display = 'none';
+
+            // Compute 2D Bounding Box (including Origin 0,0)
+            let minX = 0, maxX = 0, minY = 0, maxY = 0;
+            for (const poly of polylines) {
+                for (const pt of poly.points) {
+                    if (pt.x < minX) minX = pt.x;
+                    if (pt.x > maxX) maxX = pt.x;
+                    if (pt.y < minY) minY = pt.y;
+                    if (pt.y > maxY) maxY = pt.y;
+                }
+            }
+
+            const spanX = Math.max(maxX - minX, 1e-3);
+            const spanY = Math.max(maxY - minY, 1e-3);
+            const padding = 28;
+            const scale = Math.min((width - padding * 2) / spanX, (height - padding * 2) / spanY);
+
+            const midX = (minX + maxX) * 0.5;
+            const midY = (minY + maxY) * 0.5;
+
+            const toCanvasX = (x) => width * 0.5 + (x - midX) * scale;
+            const toCanvasY = (y) => height * 0.5 - (y - midY) * scale; // Flip Y for CAD Cartesian
+
+            // Draw Plane Origin (0,0) Crosshair
+            const ox = toCanvasX(0);
+            const oy = toCanvasY(0);
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(0, oy);
+            ctx.lineTo(width, oy);
+            ctx.moveTo(ox, 0);
+            ctx.lineTo(ox, height);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Draw Origin Axis Ticks
+            ctx.strokeStyle = '#f43f5e';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(ox, oy);
+            ctx.lineTo(ox + 18, oy);
+            ctx.stroke();
+
+            ctx.strokeStyle = '#10b981';
+            ctx.beginPath();
+            ctx.moveTo(ox, oy);
+            ctx.lineTo(ox, oy - 18);
+            ctx.stroke();
+
+            // Palette for distinct polylines
+            const colors = ['#38bdf8', '#34d399', '#fbbf24', '#f472b6', '#a78bfa', '#fb923c'];
+
+            polylines.forEach((poly, idx) => {
+                const pts = poly.points;
+                if (pts.length < 2) return;
+
+                const color = colors[idx % colors.length];
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2.2;
+                ctx.lineJoin = 'round';
+                ctx.lineCap = 'round';
+
+                ctx.beginPath();
+                ctx.moveTo(toCanvasX(pts[0].x), toCanvasY(pts[0].y));
+                for (let i = 1; i < pts.length; i++) {
+                    ctx.lineTo(toCanvasX(pts[i].x), toCanvasY(pts[i].y));
+                }
+                if (poly.closed) {
+                    ctx.closePath();
+                }
+                ctx.stroke();
+
+                // Subtle fill for closed loops
+                if (poly.closed) {
+                    ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+                    ctx.fill();
+                }
+
+                // Draw Vertex Nodes if sparse enough
+                if (pts.length <= 150) {
+                    ctx.fillStyle = '#f8fafc';
+                    for (const pt of pts) {
+                        ctx.beginPath();
+                        ctx.arc(toCanvasX(pt.x), toCanvasY(pt.y), 2, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+            });
+        }
+
+        // ============================================================================
+        // ASCII DXF GENERATOR (R2000 LWPOLYLINE & R12 POLYLINE)
+        // ============================================================================
+
+        /**
+         * Generates standard AutoCAD ASCII DXF string from chained 2D polylines
+         */
+        function buildDXFString(polylines, version = 'R2000') {
+            if (!polylines || polylines.length === 0) return '';
+
+            const lines = [];
+            const push = (code, val) => {
+                lines.push(String(code).trim());
+                lines.push(String(val));
+            };
+
+            // HEADER SECTION
+            push(0, 'SECTION');
+            push(2, 'HEADER');
+            push(9, '$ACADVER');
+            push(1, version === 'R12' ? 'AC1009' : 'AC1015');
+            push(9, '$INSUNITS');
+            push(70, 4); // Millimeters
+            push(0, 'ENDSEC');
+
+            // TABLES SECTION (Minimal Layer Definition for R2000 compatibility)
+            if (version === 'R2000') {
+                push(0, 'SECTION');
+                push(2, 'TABLES');
+                push(0, 'TABLE');
+                push(2, 'LAYER');
+                push(5, '2');
+                push(100, 'AcDbSymbolTable');
+                push(70, 1);
+                push(0, 'LAYER');
+                push(5, '10');
+                push(100, 'AcDbSymbolTableRecord');
+                push(100, 'AcDbLayerTableRecord');
+                push(2, 'SLICE_2D');
+                push(70, 0);
+                push(62, 3); // Green
+                push(6, 'CONTINUOUS');
+                push(0, 'ENDTAB');
+                push(0, 'ENDSEC');
+            }
+
+            // ENTITIES SECTION
+            push(0, 'SECTION');
+            push(2, 'ENTITIES');
+
+            let handleCounter = 100;
+            const nextHandle = () => (handleCounter++).toString(16).toUpperCase();
+
+            for (const poly of polylines) {
+                const pts = poly.points;
+                if (pts.length < 2) continue;
+
+                if (version === 'R2000') {
+                    // R2000+ LWPOLYLINE Entity
+                    push(0, 'LWPOLYLINE');
+                    push(5, nextHandle());
+                    push(100, 'AcDbEntity');
+                    push(8, 'SLICE_2D');
+                    push(100, 'AcDbPolyline');
+                    push(90, pts.length);
+                    push(70, poly.closed ? 1 : 0);
+                    push(43, '0.0');
+
+                    for (const pt of pts) {
+                        push(10, pt.x.toFixed(6));
+                        push(20, pt.y.toFixed(6));
+                    }
+                } else {
+                    // R12 Classic POLYLINE + VERTEX + SEQEND
+                    push(0, 'POLYLINE');
+                    push(8, 'SLICE_2D');
+                    push(66, 1);
+                    push(10, '0.0');
+                    push(20, '0.0');
+                    push(30, '0.0');
+                    push(70, poly.closed ? 1 : 0);
+
+                    for (const pt of pts) {
+                        push(0, 'VERTEX');
+                        push(8, 'SLICE_2D');
+                        push(10, pt.x.toFixed(6));
+                        push(20, pt.y.toFixed(6));
+                        push(30, '0.0');
+                    }
+
+                    push(0, 'SEQEND');
+                    push(8, 'SLICE_2D');
+                }
+            }
+
+            push(0, 'ENDSEC');
+            push(0, 'EOF');
+
+            return lines.join('\r\n') + '\r\n';
+        }
+
+        // ============================================================================
+        // UI EVENT BINDINGS, DOWNLOAD & CLIPBOARD COPY
+        // ============================================================================
+
+        function bindUIEvents() {
+            // 3D Viewport Click/Tap for Point Picking
+            const domElem = AppState.renderer.domElement;
+            domElem.addEventListener('pointerdown', handleCanvasPointerDown);
+            domElem.addEventListener('pointerup', handleCanvasPointerUp);
+
+            // STL File Upload
+            DOM.stlFileInput.addEventListener('change', (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                AppState.modelName = file.name.replace(/\.stl$/i, '') || 'sliced_mesh';
+
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    try {
+                        const geometry = parseSTLBuffer(ev.target.result);
+                        setActiveMesh(geometry);
+                        showToast(`Loaded "${file.name}" successfully!`, 'emerald');
+                    } catch (err) {
+                        console.error(err);
+                        showToast('Failed to parse STL file. Ensure valid binary/ASCII STL.', 'rose');
+                    }
+                };
+                reader.readAsArrayBuffer(file);
+            });
+
+            // Sample Model Selector
+            DOM.sampleSelect.addEventListener('change', (e) => {
+                loadSampleModel(e.target.value);
+                showToast(`Loaded sample: ${e.target.options[e.target.selectedIndex].text}`, 'sky');
+            });
+
+            // Viewport Utility Buttons
+            DOM.btnResetCam.addEventListener('click', fitCameraToMesh);
+
+            DOM.btnToggleWire.addEventListener('click', () => {
+                AppState.showWireframe = !AppState.showWireframe;
+                if (AppState.wireframeOverlay) AppState.wireframeOverlay.visible = AppState.showWireframe;
+                DOM.btnToggleWire.classList.toggle('text-sky-400', AppState.showWireframe);
+                DOM.btnToggleWire.classList.toggle('bg-sky-500/10', AppState.showWireframe);
+            });
+
+            DOM.btnTogglePlane.addEventListener('click', () => {
+                AppState.showPlaneVis = !AppState.showPlaneVis;
+                AppState.planeHelperGroup.visible = AppState.showPlaneVis;
+                DOM.btnTogglePlane.classList.toggle('text-sky-400', AppState.showPlaneVis);
+                DOM.btnTogglePlane.classList.toggle('bg-sky-500/10', AppState.showPlaneVis);
+            });
+
+            DOM.btnSnapVertex.addEventListener('click', () => {
+                AppState.vertexSnap = !AppState.vertexSnap;
+                DOM.btnSnapVertex.textContent = `Vertex Snap: ${AppState.vertexSnap ? 'ON' : 'OFF'}`;
+                DOM.btnSnapVertex.className = AppState.vertexSnap
+                    ? 'px-2.5 py-1.5 text-xs font-medium text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 rounded transition'
+                    : 'px-2.5 py-1.5 text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 rounded transition';
+            });
+
+            // Plane Controls
+            DOM.btnClearPoints.addEventListener('click', () => {
+                clearPickedPoints();
+                showToast('Cleared cutting plane points.', 'amber');
+            });
+
+            DOM.btnPresetMidPlane.addEventListener('click', () => {
+                autoSetMidPlane();
+                showToast('Auto-placed 3-point mid-section plane.', 'sky');
+            });
+
+            DOM.offsetSlider.addEventListener('input', (e) => {
+                AppState.planeOffset = parseFloat(e.target.value) || 0;
+                DOM.offsetVal.textContent = `${AppState.planeOffset.toFixed(2)}`;
+                if (AppState.pickedPoints.length === 3) {
+                    executePlaneSlice();
+                }
+            });
+
+            DOM.toleranceInput.addEventListener('change', (e) => {
+                const val = parseFloat(e.target.value);
+                if (!isNaN(val) && val > 0) {
+                    AppState.chainTolerance = val;
+                    if (AppState.pickedPoints.length === 3) {
+                        executePlaneSlice();
+                    }
+                }
+            });
+
+            DOM.dxfFormatSelect.addEventListener('change', (e) => {
+                AppState.dxfVersion = e.target.value;
+                if (AppState.polylines2D.length > 0) {
+                    AppState.generatedDXF = buildDXFString(AppState.polylines2D, AppState.dxfVersion);
+                    DOM.dxfRawTextarea.value = AppState.generatedDXF;
+                }
+            });
+
+            // Download .DXF Button
+            DOM.btnDownloadDxf.addEventListener('click', () => {
+                if (!AppState.generatedDXF) return;
+                const blob = new Blob([AppState.generatedDXF], { type: 'application/dxf' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${AppState.modelName}_slice.dxf`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                showToast(`Downloaded ${AppState.modelName}_slice.dxf`, 'emerald');
+            });
+
+            // Copy DXF to Clipboard Button (using execCommand fallback for iframe compatibility)
+            DOM.btnCopyDxf.addEventListener('click', () => {
+                if (!AppState.generatedDXF) return;
+
+                const tempTextArea = document.createElement('textarea');
+                tempTextArea.value = AppState.generatedDXF;
+                tempTextArea.style.position = 'fixed';
+                tempTextArea.style.left = '-9999px';
+                document.body.appendChild(tempTextArea);
+                tempTextArea.select();
+
+                try {
+                    const success = document.execCommand('copy');
+                    if (success) {
+                        showToast('DXF ASCII content copied to clipboard!', 'emerald');
+                    } else {
+                        showToast('Clipboard copy blocked. Use raw box below.', 'amber');
+                    }
+                } catch (err) {
+                    showToast('Failed to copy DXF to clipboard.', 'rose');
+                }
+                document.body.removeChild(tempTextArea);
+            });
+        }
+
+        // Toast Helper
+        let toastTimer = null;
+        function showToast(message, color = 'emerald') {
+            const colorMap = {
+                emerald: 'bg-emerald-400',
+                sky: 'bg-sky-400',
+                amber: 'bg-amber-400',
+                rose: 'bg-rose-400'
+            };
+            DOM.toastIcon.className = `w-2 h-2 rounded-full ${colorMap[color] || 'bg-emerald-400'}`;
+            DOM.toastMessage.textContent = message;
+
+            DOM.toastNotification.classList.remove('translate-y-20', 'opacity-0');
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                DOM.toastNotification.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+    </script>
+</body>
+</html>
